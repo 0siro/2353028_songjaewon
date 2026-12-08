@@ -9,7 +9,8 @@ namespace GameProject.Environment
     /// ground layout is extended, and never needs re-baking by hand.
     ///
     /// The layer's existing first child is used as the tile "template" (its sprite,
-    /// tint, sorting order and scale get copied onto every generated tile) - place at
+    /// tint, sorting order and scale get copied onto every generated tile, and its
+    /// position is the grid the new tiles line up on) - place at
     /// least one tile as a child in the prefab/scene before Play; if groundParent isn't
     /// assigned, this script only handles scrolling and leaves whatever tiles already
     /// exist untouched.
@@ -103,9 +104,14 @@ namespace GameProject.Environment
             // on each side so floating point/aspect-ratio edge cases never show a gap.
             var coverMin = minX - halfViewWidth - tileWidth;
             var coverMax = maxX + halfViewWidth + tileWidth;
-            var tileCount = Mathf.Max(1, Mathf.CeilToInt((coverMax - coverMin) / tileWidth) + 1);
-            var centerX = (coverMin + coverMax) / 2f;
-            var startX = centerX - (tileCount - 1) / 2f * tileWidth;
+            // Lay the new tiles on the same grid as the tile already placed in the scene,
+            // so the picture at Play time sits exactly where it was arranged in the editor
+            // (it used to be re-centered on the ground's width, which ignored that placement).
+            var anchorX = template.position.x;
+            var firstIndex = Mathf.FloorToInt((coverMin - anchorX) / tileWidth);
+            var lastIndex = Mathf.CeilToInt((coverMax - anchorX) / tileWidth);
+            var tileCount = Mathf.Max(1, lastIndex - firstIndex + 1);
+            var startX = anchorX + firstIndex * tileWidth;
             var rootX = transform.position.x;
 
             for (var i = transform.childCount - 1; i >= 0; i--)
@@ -154,6 +160,49 @@ namespace GameProject.Environment
             }
 
             lastCameraPosition = cameraTransform.position;
+
+            if (parallaxFactor >= 0.999f)
+            {
+                CenterFixedLayerOnCamera();
+            }
+        }
+
+        /// <summary>
+        /// A layer with parallaxFactor 1 (the sky) is meant to look like one whole picture
+        /// pinned to the screen. Its tiles are laid out from the ground width at Start, so
+        /// where a tile seam lands relative to the camera used to depend on the Game view /
+        /// screen size at that exact moment - on some sizes the seam sat in the middle of
+        /// the screen and the picture showed up shifted by half a tile (e.g. the moon on the
+        /// wrong side). Snapping the nearest tile's center onto the camera every frame makes
+        /// the sky always show exactly as drawn, whatever the screen size.
+        /// </summary>
+        private void CenterFixedLayerOnCamera()
+        {
+            if (transform.childCount == 0)
+            {
+                return;
+            }
+
+            // Last child: on the first frame the old tiles are still alive (Destroy is
+            // deferred), and the newly built tiles are appended after them.
+            var tileRenderer = transform.GetChild(transform.childCount - 1).GetComponent<SpriteRenderer>();
+            if (tileRenderer == null || tileRenderer.sprite == null)
+            {
+                return;
+            }
+
+            var tileWidth = tileRenderer.bounds.size.x;
+            if (tileWidth <= 0.001f)
+            {
+                return;
+            }
+
+            var offset = cameraTransform.position.x - tileRenderer.bounds.center.x;
+            offset -= Mathf.Round(offset / tileWidth) * tileWidth;
+            if (Mathf.Abs(offset) > 0.0001f)
+            {
+                transform.position += new Vector3(offset, 0f, 0f);
+            }
         }
     }
 }
